@@ -25,6 +25,7 @@ ssh_to_router() {
     sshpass -e ssh $SSH_OPTS "${ROUTER_USER}@${ROUTER_HOST}" "$@"
   else
     # shellcheck disable=SC2086
+    # shellcheck disable=SC2029 # "$@" is intentionally expanded client-side as the remote command
     ssh $SSH_OPTS "${ROUTER_USER}@${ROUTER_HOST}" "$@"
   fi
 }
@@ -37,7 +38,7 @@ export_sshpass_env() {
 }
 
 # fetch_secret NAME — print a secret to stdout. Override with your own
-# mechanism (password manager, Infisical CLI, etc.). Default: fail loudly.
+# mechanism (password manager, vault CLI, etc.). Default: fail loudly.
 fetch_secret() {
   name="$1"
   die "fetch_secret '$name' not implemented — export the value yourself before running this script"

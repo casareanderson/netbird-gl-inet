@@ -30,9 +30,9 @@ environment variables or your password manager.
 ## Quick path (CLI)
 
 ```sh
-export ROUTER_HOST=192.168.8.183          # your router's LAN/WAN IP as reachable from your PC
+export ROUTER_HOST=192.168.1.5            # your router's LAN/WAN IP as reachable from your PC
 export ROUTER_USER=root
-export ROUTER_ADMIN_PW='…'                # GL.iNet admin password (or use an SSH key)
+export ROUTER_PASSWORD='…'                # GL.iNet admin password (or use an SSH key)
 export NETBIRD_MGMT_URL='https://nb.example.com:444'
 export NETBIRD_SETUP_KEY='…'              # one-off key — consumed on first use
 
@@ -78,11 +78,11 @@ This project assumes policies are **segmented**:
 - A peer only in `All` can be *reached by* privileged groups, but may not
   *initiate* to them.
 - For “access home when away”, put the travel router in a group that has an
-  outbound policy (we use `infra-admin` ↔ `All` in our lab — pick your own names).
-- For LAN host resources (e.g. `192.168.8.120/32`), use NetBird **network
+  outbound policy (e.g. `infra-admin` ↔ `All` — pick your own group names).
+- For LAN host resources (e.g. `192.168.1.120/32`), use NetBird **network
   resources** routed via a subnet router, plus a policy that allows your group.
 
-See [docs/setup.md](docs/setup.md) §5.
+See the *Segmented policies* section of [docs/setup.md](docs/setup.md).
 
 ## Tested on
 

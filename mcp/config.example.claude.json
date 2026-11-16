@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "netbird-gl-inet": {
+      "command": "python3",
+      "args": ["/absolute/path/to/netbird-gl-inet/mcp/server.py"],
+      "env": {
+        "NETBIRD_API_URL": "https://nb.example.com:444/api",
+        "NETBIRD_API_TOKEN": "",
+        "ROUTER_HOST": "",
+        "ROUTER_USER": "root",
+        "ROUTER_SSH_PORT": "22",
+        "ROUTER_ALLOW_WRITE": "0"
+      }
+    }
+  }
+}
