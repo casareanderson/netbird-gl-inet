@@ -1,0 +1,24 @@
+# Secrets / local env
+.env
+.env.*
+*.pem
+*.key
+setup_key*
+admin_pw*
+*_password*
+mcp/.venv/
+mcp/__pycache__/
+mcp/*.pyc
+.venv/
+__pycache__/
+*.pyc
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local backups
+*.bak
+*.bak-*
