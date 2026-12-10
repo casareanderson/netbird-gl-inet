@@ -20,8 +20,9 @@ export_sshpass_env
 require_env ROUTER_HOST
 
 STAMP="$(date +%Y%m%d)"
-ZONE_INPUT_SET=0
-if [ -n "${ROUTER_ZONE_INPUT:-}" ]; then ZONE_INPUT_SET=1; fi
+# ZONE_INPUT_SET is passed to the router by name (ssh_router_script), so shellcheck can't see it used.
+# shellcheck disable=SC2034
+if [ -n "${ROUTER_ZONE_INPUT:-}" ]; then ZONE_INPUT_SET=1; else ZONE_INPUT_SET=0; fi
 ZONE_INPUT="${ROUTER_ZONE_INPUT:-ACCEPT}"
 case $ZONE_INPUT in
   ACCEPT|REJECT|DROP) ;;
