@@ -201,5 +201,11 @@ reset_log
 ROUTER_ZONE_INPUT=REJECT "$ROOT/scripts/configure-firewall.sh" >"$LOG/out" 2>&1 || fail "firewall: runs"
 check "firewall: REJECT is passed to the router" grep -qx 'REJECT' "$LOG/ssh.stdin.1"
 
+# --- CI: every GitHub Action is pinned to a full commit SHA -----------------------------------
+check "ci: workflows use actions" grep -qE '^[[:space:]]*-?[[:space:]]*uses:' "$ROOT"/.github/workflows/*.yml
+check "ci: every uses: is pinned to a 40-hex commit SHA" sh -c \
+  '! grep -hE "^[[:space:]]*-?[[:space:]]*uses:" "$@" | grep -vE "uses:[[:space:]]*[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}([[:space:]]|\$)"' \
+  _ "$ROOT"/.github/workflows/*.yml
+
 printf '\n%d passed, %d failed\n' "$PASSES" "$FAILS"
 [ "$FAILS" -eq 0 ]
