@@ -3,8 +3,16 @@
 # Safe to re-run (idempotent). Takes a backup first.
 #
 # Required env: ROUTER_HOST, ROUTER_USER
-# Optional: ROUTER_PASSWORD, ROUTER_SSH_PORT
+# Optional: ROUTER_PASSWORD, ROUTER_SSH_PORT, ROUTER_KNOWN_HOSTS
+#           ROUTER_ZONE_INPUT  ACCEPT (default, backwards compatible) | REJECT | DROP
+#             Policy for traffic from mesh peers TO THE ROUTER ITSELF (LuCI,
+#             SSH, DNS ...). ACCEPT means every peer that a NetBird policy lets
+#             reach the router can hit its admin services. REJECT is
+#             recommended; add explicit traffic rules for what you need
+#             (see docs/setup.md, "Firewall"). When set, it is also applied
+#             to an existing netbird zone. Forwarding LAN<->mesh is unaffected.
 set -eu
+# shellcheck source=scripts/_common.sh
 . "$(dirname "$0")/_common.sh"
 
 need ssh
@@ -12,9 +20,19 @@ export_sshpass_env
 require_env ROUTER_HOST
 
 STAMP="$(date +%Y%m%d)"
-log "Applying NetBird firewall config (backup suffix .bak-nb-${STAMP})"
+ZONE_INPUT_SET=0
+if [ -n "${ROUTER_ZONE_INPUT:-}" ]; then ZONE_INPUT_SET=1; fi
+ZONE_INPUT="${ROUTER_ZONE_INPUT:-ACCEPT}"
+case $ZONE_INPUT in
+  ACCEPT|REJECT|DROP) ;;
+  *) die "ROUTER_ZONE_INPUT must be ACCEPT, REJECT or DROP" ;;
+esac
+log "Applying NetBird firewall config (backup suffix .bak-nb-${STAMP}, zone input=${ZONE_INPUT})"
+if [ "$ZONE_INPUT" = ACCEPT ]; then
+  log "NOTE: zone input=ACCEPT lets mesh peers reach the router's LuCI/SSH. Consider ROUTER_ZONE_INPUT=REJECT (docs/setup.md)."
+fi
 
-ssh_to_router "STAMP='${STAMP}' sh -s" <<'REMOTE'
+ssh_router_script STAMP ZONE_INPUT ZONE_INPUT_SET <<'REMOTE'
 set -eu
 STAMP="${STAMP:-$(date +%Y%m%d)}"
 
@@ -45,7 +63,7 @@ if [ -z "$ZIDX" ]; then
   uci add firewall zone >/dev/null
   ZIDX="$(uci show firewall | sed -n "s/firewall.@zone\[\([0-9]*\)\]=zone/\1/p" | tail -1)"
   uci set "firewall.@zone[$ZIDX].name=netbird"
-  uci set "firewall.@zone[$ZIDX].input=ACCEPT"
+  uci set "firewall.@zone[$ZIDX].input=$ZONE_INPUT"
   uci set "firewall.@zone[$ZIDX].output=ACCEPT"
   uci set "firewall.@zone[$ZIDX].forward=ACCEPT"
   uci set "firewall.@zone[$ZIDX].masq=1"
@@ -53,6 +71,10 @@ if [ -z "$ZIDX" ]; then
   echo "zone: added index $ZIDX"
 else
   echo "zone: exists index $ZIDX"
+  if [ "$ZONE_INPUT_SET" = 1 ]; then
+    uci set "firewall.@zone[$ZIDX].input=$ZONE_INPUT"
+    echo "zone: input=$ZONE_INPUT"
+  fi
 fi
 
 # 3) forwardings lan↔netbird

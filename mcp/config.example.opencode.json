@@ -10,6 +10,8 @@
         "ROUTER_HOST": "",
         "ROUTER_USER": "root",
         "ROUTER_SSH_PORT": "22",
+        "ROUTER_KNOWN_HOSTS": "",
+        "NETBIRD_MCP_ALLOW_WRITE": "0",
         "ROUTER_ALLOW_WRITE": "0"
       }
     }

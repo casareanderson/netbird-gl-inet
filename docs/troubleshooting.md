@@ -35,8 +35,10 @@ visible yet. If the router has a LAN IP (e.g. `192.168.1.5`), devices
 on the LAN may be blocking traffic to the mesh IP. Ensure:
 
 1. The management URL is reachable (not blocked by firewall).
-2. The `netbird` zone is in `ACCEPT` for input/output (check the firewall
-   config with `uci show firewall | grep netbird`).
+2. The `netbird` zone has `output` and `forward` ACCEPT (check the firewall
+   config with `uci show firewall | grep netbird`). `input` may be REJECT if
+   you set `ROUTER_ZONE_INPUT=REJECT` — that only affects traffic to the
+   router itself.
 3. Peers exist: `netbird peers` — if the list is empty, add peers.
 
 ## Firewall config fails — `uci add firewall zone` returns 409
@@ -115,8 +117,8 @@ install` may have failed earlier.
 If peers are dropping, the issue is likely:
 
 1. **No `ip_forward`** — netbird needs `net.ipv4.ip_forward=1`.
-2. **Firewall drops traffic** — the `netbird` zone must have `input/
-   output/forward` all `ACCEPT`.
+2. **Firewall drops traffic** — the `netbird` zone must have `output` and
+   `forward` `ACCEPT` (`input` only governs traffic to the router itself).
 3. **MTU mismatch** — if the router's link is smaller than the MTU
    configured in NetBird, traffic is silently dropped. Check MTU with
    `cat /proc/net/if_inet6` or `ip link show wt0`.
@@ -125,12 +127,17 @@ If peers are dropping, the issue is likely:
 
 ## Router is unreachable via SSH
 
-- `ssh_to_router` uses `StrictHostKeyChecking=no`, so the first SSH
-  connection should be fine. If it's not, the router's IP may have
-  changed (e.g. DHCP reassigned the LAN IP). Check with `ip addr show`
-  on the router and ensure `ROUTER_HOST` is correct.
-- If `sshpass` is not installed, you can use `ssh -o StrictHostKeyChecking=no`
-  directly (the password will be prompted).
+- `no pinned host key for the router` — run `./scripts/pin-router.sh` once
+  (see docs/setup.md). The scripts and MCP server never fall back to
+  trust-on-first-use.
+- `Host key verification failed` / `REMOTE HOST IDENTIFICATION HAS CHANGED` —
+  the router presented a different key than the pinned one. If you re-flashed
+  or reset the router, check the new fingerprint on its console
+  (`dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key`) and re-run
+  `pin-router.sh`. If you did not, assume a man-in-the-middle and do not
+  connect (and do not type the root password) from that network.
+- Wrong host/port: the pin is per `ROUTER_HOST` and `ROUTER_SSH_PORT`. If the
+  router's IP changed (e.g. DHCP), pin the new address too.
 
 ## NetBird API returns 403 or 401
 

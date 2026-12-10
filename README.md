@@ -11,7 +11,8 @@ management server (official or self-hosted).
 
 | Piece | Purpose |
 |---|---|
-| `scripts/install-netbird.sh` | Put the right static binary on the router |
+| `scripts/pin-router.sh` | Pin the router's SSH host key (run once, on a trusted link) |
+| `scripts/install-netbird.sh` | Put the right static binary on the router (sha256-verified) |
 | `scripts/enrol.sh` | Join the mesh with a one-off setup key |
 | `scripts/configure-firewall.sh` | OpenWrt zone + forwarding for `wt0` (LAN ↔ NetBird) |
 | `scripts/verify.sh` | Status, ping, and HTTP checks from the router |
@@ -36,6 +37,7 @@ export ROUTER_PASSWORD='…'                # GL.iNet admin password (or use an 
 export NETBIRD_MGMT_URL='https://nb.example.com:444'
 export NETBIRD_SETUP_KEY='…'              # one-off key — consumed on first use
 
+./scripts/pin-router.sh                   # once: compare fingerprints with the router console
 ./scripts/install-netbird.sh
 ./scripts/enrol.sh
 ./scripts/configure-firewall.sh
@@ -68,8 +70,37 @@ Required environment (never put these in the config file):
 | `ROUTER_USER` | Usually `root` |
 | `ROUTER_PASSWORD` | *or* use SSH agent / key — password only if you must |
 
-Write commands on the router (`uci set`, restarts, installs) are **blocked**
-unless you set `ROUTER_ALLOW_WRITE=1`. Prefer the shell scripts for changes.
+The MCP server is **read-only by default**: the NetBird write tools (group
+membership, policy rules) are not even registered unless
+`NETBIRD_MCP_ALLOW_WRITE=1`, and `router_exec_write` (a root shell) also needs
+`ROUTER_ALLOW_WRITE=1`. Prefer the shell scripts for changes.
+
+## Security
+
+- **Router host key is pinned.** Every script and the MCP server connect with
+  `StrictHostKeyChecking=yes` against `ROUTER_KNOWN_HOSTS` (default
+  `${XDG_CONFIG_HOME:-~/.config}/netbird-gl-inet/known_hosts`). Create it once
+  with `./scripts/pin-router.sh` on a link you trust, comparing the fingerprint
+  with `dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key` on the
+  router's console. Without a pin the scripts refuse to connect: on hotel
+  Wi-Fi an unpinned SSH session (plus `sshpass`) hands the root password to
+  whoever answers. If the key changes unexpectedly, stop and find out why.
+- **Setup key never on a command line.** `enrol.sh` sends it over ssh stdin;
+  on the router it is written to a mode-0600 temp file, passed with
+  `netbird up --setup-key-file`, and deleted. Use one-off, short-expiry keys.
+- **NetBird binary is verified.** `install-netbird.sh` checks the tarball's
+  sha256 against the release's `netbird_<version>_checksums.txt` and refuses
+  to install on a mismatch or a missing entry. Set `NETBIRD_SHA256` for an
+  independent pin.
+- **MCP is read-only by default** (see above). The read-only `router_exec`
+  accepts only a per-command argv allowlist (no shell metacharacters), and
+  redacts passwords/keys in config output. `router_exec_write` is a root shell:
+  its denylist is an accident guard, not a control — use it only interactively.
+- **Router exposure to the mesh.** By default the `netbird` firewall zone has
+  `input=ACCEPT`, so any peer a NetBird policy lets reach the router can hit
+  LuCI and SSH. Set `ROUTER_ZONE_INPUT=REJECT` for `configure-firewall.sh` and
+  add explicit allow rules (see [docs/setup.md](docs/setup.md#firewall-zone-forwardings-and-ip_forward)).
+- **Lost or stolen router:** follow [docs/lost-device.md](docs/lost-device.md).
 
 ## Mesh model (segmented, not flat All→All)
 
