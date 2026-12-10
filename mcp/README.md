@@ -18,7 +18,8 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Requires Python 3.10+.
+Requires Python 3.10+. `requirements.txt` is a hash-pinned lock generated from `requirements.in`;
+to change a dependency, edit `requirements.in` and rerun the `uv pip compile` command at the top of the lock.
 
 ## Environment (never commit these)
 

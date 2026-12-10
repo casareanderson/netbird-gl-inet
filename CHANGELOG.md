@@ -3,6 +3,15 @@
 ## Unreleased — security hardening ("pin-and-gate")
 
 ### Security
+- **Python dependencies pinned with hashes.** `mcp/requirements.in` holds the
+  top-level ranges (`mcp>=2.0,<3`, since `server.py` needs `MCPServer` from
+  mcp 2.x; `requests>=2.28,<3`). `mcp/requirements.txt` (runtime) and
+  `mcp/requirements-dev.txt` (+ pytest) are generated from it with
+  `uv pip compile --universal --generate-hashes` for Python 3.10+, using
+  nothing newer than 2026-11-26. `pip install -r requirements.txt` now
+  installs exact, hash-checked versions; CI installs the dev lock with
+  `--require-hashes` and runs `pip check`. `mcp/test_requirements.py` fails if
+  a lock entry is unpinned or unhashed, or a top-level dependency is missing.
 - **Router SSH host key is pinned.** `scripts/_common.sh` and the MCP server
   no longer use `StrictHostKeyChecking=no` / `UserKnownHostsFile=/dev/null`.
   They use `StrictHostKeyChecking=yes` with a pinned file
