@@ -31,7 +31,9 @@
 - **Router read-only allowlist rewritten** from prefix matching to `shlex` +
   per-command argv rules. Blocks e.g. `cat /etc/config/netbird /etc/shadow`,
   `uci show wireless`, `dmesg -c`, `mktemp`, `wget … -O /etc/rc.local`,
-  `hostname NAME`, `ss -K`, `ip addr add …`. Secrets in `uci show` / config
+  `hostname NAME`, `ss -K`, `ip addr add …`, and abbreviated `ip` verbs
+  (`ip route d …`, `ip link s …`): only exact `show`/`list`/`ls`/`lst` and
+  `ip route get ADDR` are accepted. Secrets in `uci show` / config
   `cat` output are redacted. `mktemp` and `netbird peers` were dropped;
   `wget -q -O /dev/null URL` became `wget -q --spider URL`.
 - `configure-firewall.sh`: opt-in `ROUTER_ZONE_INPUT=REJECT|DROP` for the

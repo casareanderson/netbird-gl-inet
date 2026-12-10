@@ -170,10 +170,15 @@ def _ip_ok(args: list[str]) -> bool:
     if i >= len(args) or args[i] not in _IP_OBJECTS:
         return False
     obj, rest = args[i], args[i + 1:]
-    if rest and rest[0] in ("show", "list", "ls"):
+    # The word after the object is the verb. iproute2 and busybox both accept
+    # abbreviations (`ip link s` = set, `ip route d` = delete, `ip addr a` =
+    # add), so anything other than an exact read verb is refused.
+    if rest and rest[0] in ("show", "list", "ls", "lst"):
         rest = rest[1:]
     elif rest and rest[0] == "get" and obj in ("route", "r"):
         return len(rest) == 2 and bool(_HOST.match(rest[1]))
+    elif rest:
+        return False
     j = 0
     while j < len(rest):
         tok = rest[j]
