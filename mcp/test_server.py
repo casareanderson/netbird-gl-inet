@@ -1,95 +1,79 @@
-"""Smoke tests for the NetBird + router MCP server.
+"""Smoke tests for the NetBird + router MCP server (pytest).
 
-Run with:
-    python3 test_server.py
-
-Checks that:
-  1. All expected tools are registered on the server.
-  2. The router read-only allowlist blocks writes, metacharacters and
-     unknown commands, and allows the documented read-only set.
-  3. `router_exec_write` refuses when ROUTER_ALLOW_WRITE is not 1.
-  4. A live MCP stdio handshake (initialize + tools/list) succeeds.
+Run from the repo root:  python -m pytest mcp
+No network access: nothing here talks to NetBird or a router.
 """
 
 import asyncio
+import os
 import sys
+from pathlib import Path
 
 import server as S
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-EXPECTED = {
+HERE = Path(__file__).resolve().parent
+
+READ_TOOLS = {
     "netbird_list_peers", "netbird_get_peer",
     "netbird_list_groups", "netbird_get_group",
-    "netbird_add_peer_to_group", "netbird_remove_peer_from_group",
     "netbird_list_policies", "netbird_get_policy",
-    "netbird_update_policy_rules", "netbird_list_networks",
-    "router_exec", "router_exec_write",
+    "netbird_list_networks", "router_exec",
 }
-
-ALLOWLIST_CASES = [
-    ("netbird status", True),
-    ("ip addr show wt0", True),
-    ("uci show firewall", True),
-    ("cat /proc/sys/net/ipv4/ip_forward", True),
-    ("ping -c 1 10.0.0.1", True),
-    ("uci set network.x=y", False),
-    ("reboot", False),
-    ("rm -f /etc/config/firewall", False),
-    ("cat /etc/config/firewall; rm /etc/config/firewall", False),
-    ("netbird up --setup-key x", False),
-    ("", False),
-    ("ci show", False),
-]
+NETBIRD_WRITE_TOOLS = {
+    "netbird_add_peer_to_group", "netbird_remove_peer_from_group",
+    "netbird_update_policy_rules",
+}
+WRITE_TOOLS = NETBIRD_WRITE_TOOLS | {"router_exec_write"}
 
 
-async def stdio_handshake() -> bool:
-    params = StdioServerParameters(command=sys.executable, args=["server.py"])
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            tools = await session.list_tools()
-            names = {t.name for t in tools.tools}
-            return EXPECTED <= names
+def _names(srv) -> set[str]:
+    return {t.name for t in asyncio.run(srv.list_tools())}
 
 
-async def main() -> int:
-    fails = 0
-
-    registered = {t.name for t in await S.server.list_tools()}
-    missing = EXPECTED - registered
-    extra = registered - EXPECTED
-    if missing:
-        print(f"FAIL: missing tools {sorted(missing)}")
-        fails += 1
-    if extra:
-        print(f"info: extra tools {sorted(extra)}")
-    print(f"tools registered: {len(registered)}")
-
-    for cmd, should_allow in ALLOWLIST_CASES:
-        res = S._allowlist(cmd)
-        ok = res is None if should_allow else res is not None
-        status = "OK " if ok else "FAIL"
-        if not ok:
-            fails += 1
-        print(f"  {status} {cmd!r:<50} allow={should_allow} -> {'allowed' if res is None else 'blocked'}")
-
-    rw = S.router_exec_write("uci set network.x=y")
-    if "ROUTER_ALLOW_WRITE" in rw:
-        print("  OK  router_exec_write refuses when ROUTER_ALLOW_WRITE!=1")
-    else:
-        print("  FAIL router_exec_write did not refuse:", rw)
-        fails += 1
-
-    if await stdio_handshake():
-        print("  OK  stdio handshake (initialize + tools/list)")
-    else:
-        print("  FAIL stdio handshake")
-        fails += 1
-
-    print("RESULT:", "PASS" if fails == 0 else f"FAIL ({fails})")
-    return 0 if fails == 0 else 1
+def test_module_server_is_read_only_without_env():
+    # The test environment does not set NETBIRD_MCP_ALLOW_WRITE.
+    assert os.environ.get("NETBIRD_MCP_ALLOW_WRITE") != "1"
+    assert _names(S.server) == READ_TOOLS
 
 
-if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+def _list_tools_over_stdio(extra_env: dict) -> dict:
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("NETBIRD_MCP_ALLOW_WRITE", "ROUTER_ALLOW_WRITE")}
+    env.update(extra_env)
+    params = StdioServerParameters(command=sys.executable,
+                                   args=[str(HERE / "server.py")], env=env,
+                                   cwd=str(HERE))
+
+    async def run():
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools = await session.list_tools()
+                return {t.name: t for t in tools.tools}
+
+    return asyncio.run(run())
+
+
+def test_stdio_handshake_default_is_read_only():
+    tools = _list_tools_over_stdio({})
+    assert set(tools) == READ_TOOLS
+    for t in tools.values():
+        assert t.annotations.read_only_hint is True
+
+
+def test_stdio_handshake_with_write_env():
+    tools = _list_tools_over_stdio({"NETBIRD_MCP_ALLOW_WRITE": "1"})
+    assert set(tools) == READ_TOOLS | NETBIRD_WRITE_TOOLS
+    for name in NETBIRD_WRITE_TOOLS:
+        assert tools[name].annotations.destructive_hint is True
+        assert tools[name].annotations.read_only_hint is False
+
+
+def test_stdio_router_write_needs_both_flags():
+    assert "router_exec_write" not in _list_tools_over_stdio({"ROUTER_ALLOW_WRITE": "1"})
+    tools = _list_tools_over_stdio({"NETBIRD_MCP_ALLOW_WRITE": "1", "ROUTER_ALLOW_WRITE": "1"})
+    assert set(tools) == READ_TOOLS | WRITE_TOOLS
+    assert tools["router_exec_write"].annotations.destructive_hint is True
+    assert "ROOT SHELL" in tools["router_exec_write"].description

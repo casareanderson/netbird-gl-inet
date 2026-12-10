@@ -22,11 +22,40 @@ export ROUTER_PASSWORD='…'                # GL.iNet admin password (or use an 
 export NETBIRD_MGMT_URL='https://nb.example.com:444'
 export NETBIRD_SETUP_KEY='…'              # one-off key — consumed on first use
 
+./scripts/pin-router.sh                   # once per router: pin its SSH host key
 ./scripts/install-netbird.sh
 ./scripts/enrol.sh
 ./scripts/configure-firewall.sh
 ./scripts/verify.sh
 ```
+
+## Pin the router's SSH host key (once)
+
+All scripts and the MCP server use `StrictHostKeyChecking=yes` with a pinned
+known_hosts file (`ROUTER_KNOWN_HOSTS`, default
+`${XDG_CONFIG_HOME:-~/.config}/netbird-gl-inet/known_hosts`). Create it with:
+
+```sh
+./scripts/pin-router.sh
+```
+
+It runs `ssh-keyscan`, prints the SHA256 fingerprints, and asks you to confirm
+them against what the router itself reports. Do this on a link you trust — your
+laptop on the router's own LAN/Wi-Fi, ideally at home, not hotel Wi-Fi — and
+read the fingerprint on the router's console (GL.iNet admin panel terminal,
+LuCI, serial, or an SSH session you already trust):
+
+```sh
+dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key
+```
+
+Non-interactive use (automation) needs both `--yes` and the fingerprint you
+verified: `./scripts/pin-router.sh --yes --fingerprint SHA256:…`. If the
+fingerprints don't match, nothing is written.
+
+If a script later fails with a host key mismatch, **do not** re-pin blindly:
+a re-flashed or reset router gets a new key, but so does a man-in-the-middle.
+Re-pin only after checking the new fingerprint on the console.
 
 ## What the install script does
 
@@ -39,6 +68,13 @@ push the binary over SSH instead.
 The router receives `netbird v0.83.1 linux armv6` (static). This build is
 compatible with OpenWrt 21.02 and works on `armv7l`.
 
+- Before anything is copied, the tarball's sha256 is checked against the
+  release's checksums file (`netbird_<version>_checksums.txt`, override with
+  `NETBIRD_CHECKSUMS_FILE`). A mismatch, a missing checksums file or a missing
+  entry aborts the install. Both files come from the same GitHub release, so
+  this catches corruption and tampering in transit, not a compromised release;
+  for an independent pin set `NETBIRD_SHA256` to a value you obtained
+  separately.
 - To pin a different release, set `NETBIRD_VERSION` (e.g. `0.83.1`). Pick it
   from the [netbird releases](https://github.com/netbirdio/netbird/releases)
   page — use the tarball named `netbird_<version>_linux_armv6.tar.gz`.
@@ -47,9 +83,18 @@ compatible with OpenWrt 21.02 and works on `armv7l`.
 
 ## Enrol with a one-off setup key
 
-`scripts/enrol.sh` calls `netbird up` with a setup key. The key is
-consumed on first successful enrolment, so run it once. After that, you
-can reuse the same key for future enrolments.
+`scripts/enrol.sh` calls `netbird up` with a setup key. Create a **one-off**
+key (usage limit 1, short expiry) in the NetBird dashboard: it is consumed on
+the first successful enrolment and **cannot be reused** — for another router,
+or to re-enrol after a reset, create a new one-off key. Avoid reusable keys:
+anyone who obtains one can add peers to your mesh until it expires or is
+revoked.
+
+The key never appears on a command line: `enrol.sh` sends it over ssh stdin,
+the router writes it to a mode-0600 `mktemp` file under `/tmp`, runs
+`netbird up --setup-key-file <file>` (clients without that flag get it via the
+`NB_SETUP_KEY` environment variable instead) and deletes the file. If
+`netbird up` fails, `enrol.sh` now stops with an error instead of carrying on.
 
 > **Tip:** If you use a management URL that speaks gRPC cleanly (CDN-fronted
 > 443 may strip trailers → client loops forever), the enrol script handles
@@ -77,9 +122,31 @@ GL.iNet / OpenWrt uses procd, not systemd.
 adds `lan ↔ netbird` forwardings in both directions, sets
 `net.ipv4.ip_forward=1`, and restarts the firewall. The zone is
 `proto none` with `device wt0` (so NetBird talks on a specific interface),
-traffic is ACCEPT for input, output, and forward, and `masq=1` gives LAN
+traffic is ACCEPT for output and forward, and `masq=1` gives LAN
 clients NAT to the mesh. That is why the firewall config in the script sets
 `masq=1` on the zone — remove it if you would rather not NAT.
+
+**Input (traffic to the router itself).** For backwards compatibility the
+zone defaults to `input=ACCEPT`. That means every mesh peer that a NetBird
+policy allows to reach the router can talk to LuCI, the GL.iNet admin UI,
+SSH and DNS on it. Recommended: run the script with
+`ROUTER_ZONE_INPUT=REJECT` (also applied to an existing zone) and add explicit
+rules only for what you need, e.g. SSH from your admin laptop's mesh IP:
+
+```sh
+uci add firewall rule
+uci set firewall.@rule[-1].name='Allow-SSH-from-admin-peer'
+uci set firewall.@rule[-1].src='netbird'
+uci set firewall.@rule[-1].src_ip='100.64.0.10'   # your admin peer
+uci set firewall.@rule[-1].proto='tcp'
+uci set firewall.@rule[-1].dest_port='22'
+uci set firewall.@rule[-1].target='ACCEPT'
+uci commit firewall && /etc/init.d/firewall restart
+```
+
+Keep a LAN session open while you change this. LAN ↔ mesh forwarding is not
+affected by the zone's input policy. Also keep the NetBird policies that
+include the router's group as narrow as possible.
 
 > **Caveat:** The `wt0` interface is the NetBird interface on the router.
 > If the router is using a different interface name for the WireGuard
