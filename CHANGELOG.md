@@ -3,6 +3,11 @@
 ## Unreleased — security hardening ("pin-and-gate")
 
 ### Security
+- **GitHub Actions pinned to commit SHAs.** `actions/checkout` v4 → v7.0.1
+  and `actions/setup-python` v5 → v7.1.0, each pinned to its full commit SHA
+  (tag in a comment). Both run on Node 24, which clears the Node 20
+  deprecation warning. `tests/test_scripts.sh` now fails if a workflow
+  `uses:` line is not SHA-pinned.
 - **Router SSH host key is pinned.** `scripts/_common.sh` and the MCP server
   no longer use `StrictHostKeyChecking=no` / `UserKnownHostsFile=/dev/null`.
   They use `StrictHostKeyChecking=yes` with a pinned file
